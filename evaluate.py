@@ -15,6 +15,7 @@ import importlib.metadata
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -42,7 +43,11 @@ def _inside_git_checkout(path: Path) -> bool:
     r = subprocess.run(
         ["git", "-C", str(probe), "rev-parse", "--is-inside-work-tree"], check=False, capture_output=True, text=True
     )
-    return r.returncode == 0 and r.stdout.strip() == "true"
+    if r.returncode == 0:
+        return r.stdout.strip() == "true"
+    if "not a git repository" in r.stderr:
+        return False
+    raise RuntimeError(f"Cannot tell whether {probe} is in a git checkout: {r.stderr.strip()}")
 
 
 def main() -> None:
@@ -64,6 +69,8 @@ def main() -> None:
     step = a.step
     if step is None and (m := re.fullmatch(r"global_step(\d+)", a.revision)):
         step = int(m.group(1))
+    if step is None:
+        raise ValueError("Pass --step, or a --revision of the form global_stepN, so that collect_scores.py can plot it")
 
     import torch
     from lm_eval import evaluator
@@ -107,7 +114,8 @@ def main() -> None:
         torch_random_seed=SEED,
         fewshot_random_seed=SEED,
     )
-    (out / "samples").mkdir(exist_ok=True)
+    shutil.rmtree(out / "samples", ignore_errors=True)  # drop logs of an earlier, interrupted run
+    (out / "samples").mkdir()
     for task, rows in results.pop("samples").items():
         with (out / "samples" / f"{task}.jsonl").open("w") as f:
             for row in rows:

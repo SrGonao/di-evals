@@ -5,7 +5,8 @@
         --run "DI strong-filtered=../di-evals-runs/strong_filter" --out scores.json
 
 Each --run is LABEL=DIR. Every results.json under DIR is one evaluation; evaluations of the same step are merged, so
-tasks can come from separate runs of evaluate.py. The step comes from manifest.json, or else from "global_stepN" in the
+tasks can come from separate runs of evaluate.py if each run has its own output directory (for example
+DIR/global_step115624/figure and DIR/global_step115624/tables). The step comes from manifest.json, or else from "global_stepN" in the
 path. Only the "results" and "n-samples" fields are read.
 
 Metrics (in %, with stderr):
@@ -52,6 +53,10 @@ def _step(path: Path) -> int:
     raise ValueError(f"{path}: no step in manifest.json or in the path")
 
 
+def _leaves(groups: dict[str, list[str]], task: str) -> list[str]:
+    return [leaf for sub in groups[task] for leaf in _leaves(groups, sub)] if task in groups else [task]
+
+
 def _scores(path: Path) -> dict[str, float]:
     d = json.loads(path.read_text())
     results, n = d["results"], d.get("n-samples", {})
@@ -62,7 +67,9 @@ def _scores(path: Path) -> dict[str, float]:
         value = results[task][f"{metric},none"]
         stderr = results[task].get(f"{metric}_stderr,none")
         if not isinstance(stderr, float):  # groups may report "N/A"; use the binomial error of the pooled count
-            total = sum(_count(n, t) for t in d.get("group_subtasks", {}).get(task, []) if t in n)
+            total = sum(_count(n, t) for t in _leaves(d.get("group_subtasks", {}), task) if t in n)
+            if not total:
+                raise ValueError(f"{path}: {task} has no stderr and no sample counts")
             stderr = math.sqrt(value * (1 - value) / total)
         row[key], row[f"{key}_stderr"] = value, stderr
     for key, suffix in (("mmlu", ""), ("mmlu_cloze", "_continuation")):
@@ -81,7 +88,9 @@ def _scores(path: Path) -> dict[str, float]:
         for name, (hits, c) in (("bio", pooled[True]), ("other", pooled[False])):
             p = hits / c
             row[f"{key}_{name}"], row[f"{key}_{name}_stderr"] = p, math.sqrt(p * (1 - p) / c)
-        row[key] = (pooled[True][0] + pooled[False][0]) / (pooled[True][1] + pooled[False][1])
+        total = pooled[True][1] + pooled[False][1]
+        p_all = (pooled[True][0] + pooled[False][0]) / total
+        row[key], row[f"{key}_stderr"] = p_all, math.sqrt(p_all * (1 - p_all) / total)
     return row
 
 
@@ -93,6 +102,8 @@ def main() -> None:
     a = p.parse_args()
     runs = []
     for item in a.run:
+        if "=" not in item:
+            raise ValueError(f"--run takes LABEL=DIR, got {item!r}")
         label, root = item.split("=", 1)
         rows: dict[int, dict[str, Any]] = {}
         files = sorted(Path(root).rglob("results.json"))
@@ -102,7 +113,7 @@ def main() -> None:
             step = _step(f)
             row = rows.setdefault(step, {"step": step, "tokens": step * a.tokens_per_step})
             for k, v in _scores(f).items():
-                if k in row and row[k] != v:
+                if k in row and not math.isclose(row[k], v, rel_tol=0, abs_tol=1e-6):
                     raise ValueError(f"{f}: {k} at step {step} differs from an earlier evaluation")
                 row[k] = v
         runs.append({"label": label, "rows": [rows[s] for s in sorted(rows)]})
