@@ -39,7 +39,9 @@ def _inside_git_checkout(path: Path) -> bool:
     probe = path if path.exists() else path.parent
     while not probe.exists():
         probe = probe.parent
-    r = subprocess.run(["git", "-C", str(probe), "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", "-C", str(probe), "rev-parse", "--is-inside-work-tree"], check=False, capture_output=True, text=True
+    )
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
