@@ -1,8 +1,8 @@
 # di-evals
 
-Zero-shot [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness) scores of Hugging Face models, or of models served
-by vLLM, on the
-benchmarks of the Deep Ignorance (DI) comparisons, and the figure of scores against training tokens.
+Zero-shot [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness) scores on the benchmarks of the Deep
+Ignorance (DI) comparisons, and the figure of scores against training tokens. The model is either a Hugging Face
+model loaded on this machine, or any model that a vLLM server serves.
 
 ## Setup
 
