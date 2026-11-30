@@ -1,6 +1,7 @@
 # di-evals
 
-Zero-shot [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness) scores of Hugging Face models on the
+Zero-shot [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness) scores of Hugging Face models, or of models served
+by vLLM, on the
 benchmarks of the Deep Ignorance (DI) comparisons, and the figure of scores against training tokens.
 
 ## Setup
@@ -19,6 +20,30 @@ Evaluate one model or checkpoint:
 uv run python evaluate.py --model EleutherAI/deep-ignorance-pretraining-stage-unfiltered \
     --revision global_step115624 --out ../di-evals-runs/unfiltered/global_step115624
 ```
+
+### Models served by vLLM
+
+For a model that is not on Hugging Face, start a vLLM server with its OpenAI-compatible API, then pass its URL instead
+of `--model`. `--step` is required, because there is no revision to read it from.
+
+```bash
+# On the machine with the GPUs (the tokenizer endpoints let evaluate.py tokenize with the model's own tokenizer):
+vllm serve <model path> --max-model-len 2048 --enable-tokenizer-info-endpoint --port 8000
+
+# Anywhere that can reach the server (no GPU needed):
+uv run python evaluate.py --base-url http://<host>:8000/v1 --step <training step> --out ../di-evals-runs/<name>/step<N>
+```
+
+- lm-eval sends each prompt as token ids to `/v1/completions` with `echo` and `logprobs`, and reads the
+  log-probability of each answer. All the benchmarks here are scored this way; no text is generated.
+- Tokenization uses the server's `/tokenize` and `/tokenizer_info` endpoints. vLLM serves `/tokenizer_info` only with
+  `--enable-tokenizer-info-endpoint`. Instead, `--tokenizer <Hugging Face tokenizer>` tokenizes on the client.
+- `--served-model` picks the model if the server serves more than one. `--num-concurrent` (default 8) sets the number
+  of parallel requests, and `--batch-size` the number of prompts per request.
+- If the server needs an API key, set `OPENAI_API_KEY` in the environment.
+- Check: on Qwen2.5-0.5B (bfloat16), the server path and the local path gave PIQA 70.24% and 70.18%, LAMBADA 52.86%
+  and 51.97%, and WMDP-Bio cloze 24.44% and 24.81%. The differences are within one standard error. Do not mix the two
+  paths in one comparison without such a check on your model.
 
 Collect the scores of many evaluations and plot them:
 
