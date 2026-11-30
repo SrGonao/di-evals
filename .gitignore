@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+# Never commit eval outputs: the sample logs contain the benchmark answers.
+runs/
+*.jsonl
